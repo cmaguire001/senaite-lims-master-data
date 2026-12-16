@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SENAITE LIMS Master Data — Drinking-Water QC Build · Chris Maguire</title>
+<meta name="description" content="Hands-on SENAITE LIMS master-data configuration: drinking-water QC panel, total hardness calculation, specification limits with warning shoulders, verified end to end.">
+<style>
+  :root{
+    --bg:#f7f5f0; --card:#fffdf8; --ink:#1d2733; --muted:#5b6b7a;
+    --accent:#0e6e6e; --accent2:#e8f2f2; --warn:#b7791f; --bad:#b42318; --ok:#12733f;
+    --line:#e3ddd0; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Georgia,'Times New Roman',serif;background:var(--bg);color:var(--ink);line-height:1.55}
+  .wrap{max-width:880px;margin:0 auto;padding:0 20px 64px}
+  header{padding:56px 0 8px}
+  .kicker{font-family:Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  h1{font-size:clamp(30px,5vw,46px);line-height:1.12;margin:10px 0 14px}
+  .lede{font-size:19px;color:var(--muted);max-width:680px}
+  .meta{font-family:Helvetica,Arial,sans-serif;font-size:14px;color:var(--muted);margin-top:18px}
+  .meta a{color:var(--accent)}
+  section{margin-top:40px}
+  h2{font-size:26px;margin:0 0 10px}
+  h3{font-size:18px;margin:0 0 6px}
+  p{margin:8px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-top:16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .grid .card{margin-top:0}
+  table{width:100%;border-collapse:collapse;font-family:Helvetica,Arial,sans-serif;font-size:15px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--accent2);padding:1px 6px;border-radius:6px;font-size:.92em}
+  .formula{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:17px;background:var(--accent2);border-radius:10px;padding:14px 16px;overflow-x:auto;white-space:nowrap}
+  label{font-family:Helvetica,Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:.04em;display:block;margin-bottom:4px}
+  input[type=number]{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff}
+  .inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px;margin:16px 0}
+  .result{font-family:Helvetica,Arial,sans-serif;font-size:17px}
+  .result b{font-size:26px;color:var(--accent)}
+  .flag{display:inline-block;font-family:Helvetica,Arial,sans-serif;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;margin-left:8px;vertical-align:middle}
+  .flag.ok{background:#e3f2e7;color:var(--ok)} .flag.warn{background:#fdf0d5;color:var(--warn)} .flag.bad{background:#fde8e5;color:var(--bad)}
+  .bar{position:relative;height:14px;background:linear-gradient(90deg,#f3d9a4 0 18%,#bfe3c8 18% 82%,#f3d9a4 82% 100%);border-radius:999px;margin:26px 0 8px}
+  .bar .pin{position:absolute;top:-6px;width:3px;height:26px;background:var(--ink);border-radius:2px}
+  .barlabels{display:flex;justify-content:space-between;font-family:Helvetica,Arial,sans-serif;font-size:12px;color:var(--muted)}
+  ul{margin:8px 0;padding-left:20px}
+  .check{list-style:none;padding-left:0}
+  .check li{padding-left:28px;position:relative;margin:7px 0}
+  .check li::before{content:"✓";position:absolute;left:0;color:var(--ok);font-weight:700}
+  .note{border-left:4px solid var(--warn);padding:4px 0 4px 16px;color:var(--muted)}
+  footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);font-family:Helvetica,Arial,sans-serif;font-size:14px;color:var(--muted)}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">LIMS configuration · portfolio build</div>
+  <h1>Drinking-water QC master data, configured from scratch in SENAITE</h1>
+  <p class="lede">I spent years as a LIMS <em>user</em> hearing the term “master data” without anyone explaining it. So I built some: a complete drinking-water QC panel in SENAITE, the open-source analogue to LabWare-style configuration — services, a calculated result, specification limits, and a profile, each step verified in the system itself.</p>
+  <p class="meta">Chris Maguire · biologist who wandered into data analysis and stayed for the coding · <a href="https://github.com/cmaguire001/senaite-lims-master-data">build log on GitHub</a></p>
+</header>
+
+<section>
+  <h2>The scenario</h2>
+  <p>A water district sends in drinking-water samples. The lab measures pH and lead against specification limits, measures calcium and magnesium, and <strong>calculates</strong> total hardness from Ca/Mg — nobody types hardness in by hand. That one sentence drives every configuration object below.</p>
+  <div class="grid">
+    <div class="card"><h3>Organisation</h3><p>Lab Contact <strong>Chris Maguire</strong> manages the <strong>Chemistry</strong> department (<code>CHEM</code>), which owns the <strong>Water Chemistry</strong> analysis category. Dependency order matters: category needs department, department needs a manager, manager is a lab contact.</p></div>
+    <div class="card"><h3>Sample type &amp; profile</h3><p><strong>Drinking Water</strong> samples (prefix <code>DW</code>, minimum volume 100&nbsp;ml) get the <strong>Drinking Water Panel</strong>: all five services in one click instead of ticking boxes per sample.</p></div>
+    <div class="card"><h3>Clean site, demo kept separate</h3><p>The build lives in a clean SENAITE site. Demo data went into a second site for reference only — loading it into the build site would overwrite setup with no undo.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Analysis services</h2>
+  <div class="card">
+    <table>
+      <tr><th>Service</th><th>Keyword</th><th>Unit</th><th>Notes</th></tr>
+      <tr><td>pH</td><td><code>pH</code></td><td>—</td><td>Specification-checked</td></tr>
+      <tr><td>Lead</td><td><code>Pb</code></td><td>µg/L</td><td>Specification-checked</td></tr>
+      <tr><td>Calcium</td><td><code>Ca</code></td><td>mg/L</td><td>Feeds hardness calculation</td></tr>
+      <tr><td>Magnesium</td><td><code>Mg</code></td><td>mg/L</td><td>Feeds hardness calculation</td></tr>
+      <tr><td>Total Hardness</td><td><code>THCaCO3</code></td><td>mg/L</td><td>Calculated, never hand-entered</td></tr>
+    </table>
+    <p>All five: point of capture Lab, category Water Chemistry, department Chemistry. Keywords are the formula references — unique system-wide, no spaces, exact case.</p>
+  </div>
+</section>
+
+<section>
+  <h2>The calculation — try it</h2>
+  <div class="card">
+    <div class="formula">Total Hardness = ([Ca] × 2.497 + [Mg] × 4.118) × [x_df]</div>
+    <p><code>x_df</code> is an interim field (Dilution Factor, default 1) — the analyst enters it per sample, and SENAITE pulls Ca and Mg in automatically as dependencies. In SENAITE's own test parameters, Ca&nbsp;40 / Mg&nbsp;12 / x_df&nbsp;1 returned exactly <strong>149.296</strong>. Same math, live:</p>
+    <div class="inputs">
+      <div><label for="ca">Calcium (mg/L)</label><input id="ca" type="number" value="40" step="any"></div>
+      <div><label for="mg">Magnesium (mg/L)</label><input id="mg" type="number" value="12" step="any"></div>
+      <div><label for="xdf">Dilution factor</label><input id="xdf" type="number" value="1" step="any"></div>
+    </div>
+    <p class="result">Total Hardness = <b id="hardness">149.296</b> mg/L as CaCO<sub>3</sub></p>
+  </div>
+</section>
+
+<section>
+  <h2>Specification limits — and the warn-shoulder trap</h2>
+  <div class="card">
+    <table>
+      <tr><th>Service</th><th>Min warn</th><th>Min</th><th>Max</th><th>Max warn</th></tr>
+      <tr><td>pH</td><td>6.2</td><td>6.5</td><td>8.5</td><td>8.8</td></tr>
+      <tr><td>Lead (µg/L)</td><td>—</td><td>—</td><td>15</td><td>16.5</td></tr>
+      <tr><td>Total Hardness</td><td colspan="4">Report only — no limits</td></tr>
+    </table>
+    <p>The thing I got wrong first, then checked: in SENAITE the warn fields are <strong>shoulders outside the valid range</strong>, not an early warning inside it. A warn value inside the range silently does nothing. So the shoulders sit at 6.2/8.8 around pH 6.5–8.5, and 16.5 above the lead max.</p>
+    <div class="inputs">
+      <div><label for="pb">Lead result (µg/L)</label><input id="pb" type="number" value="22" step="any"></div>
+      <div><label for="ph">pH result</label><input id="ph" type="number" value="7.4" step="any"></div>
+    </div>
+    <p class="result">Lead <span id="pbflag" class="flag bad">out of specification</span></p>
+    <p class="result">pH <span id="phflag" class="flag ok">in specification</span></p>
+    <div class="bar" aria-hidden="true"><div class="pin" id="phpin" style="left:50%"></div></div>
+    <div class="barlabels"><span>6.2 warn</span><span>6.5</span><span>pH valid range</span><span>8.5</span><span>8.8 warn</span></div>
+    <p>Try lead at <strong>14</strong> (clean), <strong>16</strong> (warning shoulder), <strong>22</strong> (hard out of range) — three different flags, which is the whole point of configuring shoulders deliberately.</p>
+    <p class="note">Honest label: EPA's 15 µg/L lead value is a water-system action level (90th percentile of tap samples), not a per-sample pass/fail standard, and pH 6.5–8.5 is a non-enforceable secondary standard. They work as specification flags in a learning build, and saying so out loud is part of configuring specs responsibly. Total hardness is report-only; SENAITE dropped its blank specification row on save, so it carries no limits by absence — none were invented.</p>
+  </div>
+</section>
+
+<section>
+  <h2>How it was verified</h2>
+  <div class="card">
+    <ul class="check">
+      <li>Every Setup list checked empty before creating — no duplicates, each record exactly once (1/1, services 5/5).</li>
+      <li>Calculation test parameters run inside SENAITE: 149.296, exact, no rounding difference.</li>
+      <li>Calculation attached to the Total Hardness service; Ca/Mg shown as dependent services.</li>
+      <li>Records persisted across a container restart — data in the volume, not just in memory.</li>
+      <li>Specification rows read back exactly as saved, including the omitted blank hardness row.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>What's next</h2>
+  <p>The payoff chunk: a client (Happy Hills Water District), a real DW sample received and resulted — pH 7.4, Pb 22, Ca 40, Mg 12 — hardness auto-calculating, lead flagging, then submit → verify → publish the report. Plus a second sample at Pb 16 to prove the warning shoulder fires differently from a hard failure. This page and the <a href="https://github.com/cmaguire001/senaite-lims-master-data">build log</a> get updated when it lands.</p>
+</section>
+
+<footer>
+  Built 2026-12-16 in SENAITE, configured with Muse assistance and reviewed by Chris Maguire. The live site is private; this page and the GitHub build log are the public record. Python/SQL, some AI/ML — I fix tools I use and build ones I wish existed.
+</footer>
+</div>
+<script>
+  const $=id=>document.getElementById(id);
+  function num(id){const v=parseFloat($(id).value);return isNaN(v)?0:v}
+  function hardness(){
+    const h=(num('ca')*2.497+num('mg')*4.118)*num('xdf');
+    $('hardness').textContent=(Math.round(h*1000)/1000).toString();
+  }
+  function flags(){
+    const pb=num('pb'), ph=num('ph');
+    const pf=$('pbflag');
+    if(pb<=15){pf.textContent='in specification';pf.className='flag ok'}
+    else if(pb<=16.5){pf.textContent='warning shoulder';pf.className='flag warn'}
+    else{pf.textContent='out of specification';pf.className='flag bad'}
+    const hf=$('phflag');
+    if(ph>=6.5&&ph<=8.5){hf.textContent='in specification';hf.className='flag ok'}
+    else if(ph>=6.2&&ph<=8.8){hf.textContent='warning shoulder';hf.className='flag warn'}
+    else{hf.textContent='out of specification';hf.className='flag bad'}
+    const pct=Math.min(100,Math.max(0,(ph-6.2)/(8.8-6.2)*100));
+    $('phpin').style.left=pct+'%';
+  }
+  ['ca','mg','xdf'].forEach(id=>$(id).addEventListener('input',hardness));
+  ['pb','ph'].forEach(id=>$(id).addEventListener('input',flags));
+  hardness();flags();
+</script>
+</body>
+</html>
